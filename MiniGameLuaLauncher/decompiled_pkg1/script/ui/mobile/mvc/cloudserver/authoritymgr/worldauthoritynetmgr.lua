@@ -1,0 +1,4 @@
+WorldAuthorityNetMgr = {
+  SendOperateFriendMsg = function()
+  end
+}

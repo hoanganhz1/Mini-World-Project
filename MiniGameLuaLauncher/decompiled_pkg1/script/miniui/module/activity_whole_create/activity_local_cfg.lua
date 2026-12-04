@@ -1,0 +1,15 @@
+local this = Class("activity_whole_create_cfg")
+this.division = "building"
+this.upVoteType = "upVote"
+this.md5Key = "baUw6yxMn7ACo2o6"
+this.sharePhotoPath = g_photo_root .. "SnapshotForShare" .. ".png"
+this.seasonId = ""
+this.mapIdInfo = {}
+this.rewardCfg = {}
+this.voteRank = {}
+this.roleInfo = {}
+this.showCfg = {}
+this.langCfg = {}
+this.taskStatus = {}
+this.tipMapId = nil
+_G.activity_whole_create_cfg = this:new()

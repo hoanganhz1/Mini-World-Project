@@ -1,0 +1,256 @@
+_G.AITaskProxy = {}
+AITaskProxy.AIApi = {
+  [600101] = "",
+  [600102] = "GVMAIApi.Common:getTeamRelationsId",
+  [600103] = "GVMAIApi.Common:getTeamEnumId",
+  [600104] = "GVMAIApi.Common:calcDistance",
+  [600105] = "GVMAIApi.Common:xyzToPos",
+  [600106] = "GVMAIApi.Common:getPosValByAxis",
+  [600107] = "GVMAIApi.Common:getTheMoonPos",
+  [600108] = "GVMAIApi.Common:getPosOffset",
+  [600109] = "GVMAIApi.Common:getObjSpawnPos",
+  [600110] = "GVMAIApi.Common:getPosition",
+  [600111] = "GVMAIApi.Common:getRandomPosInArea",
+  [600130] = "GVMAIApi.Common:createAreaByPos",
+  [600201] = "GVMAIApi.Common:getAttr",
+  [600202] = "GVMAIApi.Common:getObjTeam",
+  [600205] = "GVMAIApi.Common:getHours",
+  [600206] = "GVMAIApi.Common:getWeaponComboNumber",
+  [600300] = "GVMAIApi.Common:player2Obj",
+  [600301] = "GVMAIApi.Common:getPlayerAttr",
+  [600302] = "GVMAIApi.Common:getNearestActorObjId",
+  [600311] = "GVMAIApi.Common:getPlayerAttr",
+  [600312] = "GVMAIApi.Common:getNearestPlayerObjId",
+  [600313] = "GVMAIApi.Common:getNearPlayerObjIdList",
+  [600314] = "GVMAIApi.Common:getNearPlayerCount",
+  [600315] = "GVMAIApi.Common:getAreaActorObjIdList",
+  [600400] = "",
+  [600401] = "GVMAIApi.Common:getActorAttr",
+  [600402] = "GVMAIApi.Common:getActorType",
+  [600403] = "GVMAIApi.Common:getObjType",
+  [600404] = "GVMAIApi.Common:getNearestActorObjId",
+  [600405] = "GVMAIApi.Common:getNearestActorObjId",
+  [600406] = "GVMAIApi.Common:monster2Obj",
+  [600411] = "GVMAIApi.Common:getActorAttr",
+  [600412] = "GVMAIApi.Common:getActorType",
+  [600413] = "GVMAIApi.Common:getCreatrueResId",
+  [600414] = "GVMAIApi.Common:getNearestCreatrueObjId",
+  [600415] = "GVMAIApi.Common:getNearestCreatrueObjId",
+  [600416] = "GVMAIApi.Common:getNearCreatureObjIdList",
+  [600417] = "GVMAIApi.Common:getNearCreatrueCount",
+  [600418] = "GVMAIApi.Common:getAreaActorObjIdList",
+  [600501] = "GVMAIApi.Common:getNearestBlockPos",
+  [600510] = "GVMAIApi.Common:getBlockBright",
+  [600207] = "GVMAIApi.Common:getActorBright",
+  [600599] = "GVMAIApi.Common:projectile2Obj",
+  [600600] = "GVMAIApi.Common:dropItem2Obj",
+  [600601] = "GVMAIApi.Common:getItemAttr",
+  [600602] = "GVMAIApi.Common:getItemType",
+  [600603] = "GVMAIApi.Common:getPackbackItemCount",
+  [600604] = "GVMAIApi.Common:getObjResType",
+  [600605] = "GVMAIApi.Common:getNearestActorObjId",
+  [600606] = "GVMAIApi.Common:getNearestItemObjId",
+  [600612] = "GVMAIApi.Common:getActorHoldItemId",
+  [601001] = "GVMAIApi.Common:getRandomNumber",
+  [601002] = "GVMAIApi.Common:mathOperate",
+  [601101] = "GVMAIApi.Common:getGroupPosByIndex",
+  [601102] = "GVMAIApi.Common:getGroupRandomPos",
+  [601103] = "GVMAIApi.Common:getGroupNumberByIndex",
+  [601104] = "GVMAIApi.Common:getGroupRandomNumber",
+  [601105] = "GVMAIApi.Common:getGroupAreaByIndex",
+  [601106] = "GVMAIApi.Common:getGroupRandomArea",
+  [601107] = "GVMAIApi.Common:getGroupNumberByIndex",
+  [601108] = "GVMAIApi.Common:getGroupRandomObj",
+  [601201] = "GVMAIApi.Common:getTimerTime",
+  [610102] = "GVMAIApi.Common:getNearestActorObjId",
+  [610103] = "GVMAIApi.Common:getNearActorObjIdList",
+  [610104] = "GVMAIApi.Common:getNearActorCount",
+  [610105] = "GVMAIApi.Common:getAreaActorObjIdList"
+}
+AITaskProxy.AITaskMethod = {
+  [100001] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [100002] = {
+    Type = AIDefine.TaskMethodType.LastParamSetVariable
+  },
+  [100004] = {
+    Type = AIDefine.TaskMethodType.LastParamSetVariable
+  },
+  [500101] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500102] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500103] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500104] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500105] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500106] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500107] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [500108] = {
+    Type = AIDefine.TaskMethodType.SetVariable
+  },
+  [600101] = {
+    Type = AIDefine.TaskMethodType.SpecialCode,
+    Code = "param.controller.target.getobjid()"
+  },
+  [600400] = {
+    Type = AIDefine.TaskMethodType.SpecialCode,
+    Code = "param.controller.target.getobjid()"
+  }
+}
+AITaskProxy.AINodeName = {
+  [100001] = "UGCTask_EventBeHurt",
+  [100002] = "UGCTask_EventBeInteract",
+  [100003] = "UGCTask_EventBeMsg",
+  [100004] = "UGCTask_EventBePlaySound",
+  [200001] = "BTNodeInversion",
+  [200002] = "BTDecorator",
+  [200003] = "BTNodeLoop",
+  [200004] = "BTNodeSuccess",
+  [200005] = "BTNodeFail",
+  [300001] = "BTNodeSequence",
+  [300002] = "BTNodeSelector",
+  [300003] = "BTNodeParallel",
+  [400201] = "UGCTask_CompNumber",
+  [400203] = "UGCTask_CompPosInArea",
+  [400204] = "UGCTask_CompNumber",
+  [400205] = "UGCTask_CompNumber",
+  [400206] = "UGCTask_CompObjTeam",
+  [400207] = "UGCTask_CompObjExist",
+  [400208] = "UGCTask_CompObjType",
+  [400209] = "UGCTask_CompTypeHandItem",
+  [400210] = "UGCTask_IsVoidNight",
+  [400211] = "UGCTask_BuffExist",
+  [400212] = "UGCTask_IsTeam",
+  [400201] = "UGCTask_CompNumber",
+  [400203] = "UGCTask_CompPosInArea",
+  [400204] = "UGCTask_CompNumber",
+  [400205] = "UGCTask_CompNumber",
+  [400206] = "UGCTask_CompObjTeam",
+  [400207] = "UGCTask_CompObjExist",
+  [400208] = "UGCTask_CompObjType",
+  [400209] = "UGCTask_CompTypeHandItem",
+  [400210] = "UGCTask_IsVoidNight",
+  [400211] = "UGCTask_BuffExist",
+  [400311] = "UGCTask_CompNumber",
+  [400312] = "UGCTask_CompObjExist",
+  [400301] = "UGCTask_CompNumber",
+  [400302] = "UGCTask_CompObjExist",
+  [400401] = "UGCTask_CompNumber",
+  [400402] = "UGCTask_CompObjExist",
+  [400411] = "UGCTask_CompNumber",
+  [400412] = "UGCTask_CompObjExist",
+  [400421] = "UGCTask_IsInShieldDefence",
+  [400422] = "UGCTask_IsPickup",
+  [400501] = "UGCTask_BlockExist",
+  [400502] = "UGCTask_SpecifyBlockExist",
+  [400601] = "UGCTask_CompNumber",
+  [400602] = "UGCTask_CompObjExist",
+  [400611] = "UGCTask_CompNumber",
+  [401001] = "UGCTask_CompNumber",
+  [401002] = "UGCTask_CompBoolean",
+  [401003] = "UGCTask_CompString",
+  [401004] = "UGCTask_CompPosition",
+  [401005] = "UGCTask_CompObject",
+  [401201] = "UGCTask_CompNumber",
+  [500101] = "UGCTask_CommonSetValue",
+  [500102] = "UGCTask_CommonSetValue",
+  [500103] = "UGCTask_CommonSetBoolean",
+  [500104] = "UGCTask_CommonSetObject",
+  [500105] = "UGCTask_CommonSetPosition",
+  [500106] = "UGCTask_CommonSetArea",
+  [500107] = "UGCTask_CommonSetObject",
+  [500108] = "UGCTask_CommonSetObject",
+  [500201] = "UGCTask_ChangeActorAttr",
+  [500202] = "BTNodeWait",
+  [500203] = "UGCTask_SendMsg",
+  [500204] = "UGCTask_RotateTo",
+  [500205] = "UGCTask_ChangeTeam",
+  [500206] = "UGCTask_ChangeActorModel",
+  [500207] = "UGCTask_ChangeActor",
+  [500208] = "UGCTask_RideTarget",
+  [500209] = "UGCTask_PlayAnimationBySeqId",
+  [500301] = "UGCTask_ChangePlayerAttr",
+  [500311] = "UGCTask_ChangePlayerAttr",
+  [500401] = "UGCTask_ChangeMobAttr",
+  [500402] = "UGCTask_CreateMobByPos",
+  [500411] = "UGCTask_ChangeMobAttr",
+  [500412] = "UGCTask_ChangeActorModel",
+  [500413] = "UGCTask_ChangeActor",
+  [500414] = "UGCTask_RideTarget",
+  [500415] = "UGCTask_CreateMobByPos",
+  [500416] = "UGCTask_KillTarget",
+  [500417] = "UGCTask_RemoveTarget",
+  [500418] = "UGCTask_PickupTarget",
+  [500419] = "UGCTask_PutdownTarget",
+  [500420] = "UGCTask_SetDieDropItemRate",
+  [500501] = "BTNTaskNewDigBlock",
+  [500502] = "UGCTask_BlockToTrigger",
+  [500503] = "UGCTask_BlockToDestroy",
+  [500504] = "UGCTask_BlockToPlace",
+  [500505] = "UGCTask_BlockToReplace",
+  [500506] = "UGCTask_BlockDestroyInArea",
+  [500602] = "UGCTask_ItemStoreToPos",
+  [500603] = "UGCTask_ItemPutInHand",
+  [500604] = "UGCTask_ItemAddToBags",
+  [500605] = "UGCTask_ItemPickToBags",
+  [500606] = "UGCTask_ItemDirectPutInHand",
+  [501201] = "UGCTask_TimerStart",
+  [501202] = "UGCTask_TimerPause",
+  [501203] = "UGCTask_TimerResume",
+  [501204] = "UGCTask_TimerReset",
+  [501401] = "UGCTask_PlayParticleEffectOnPos",
+  [501402] = "UGCTask_PlayParticleEffectOnBody",
+  [501403] = "UGCTask_StopParticleEffectOnPos",
+  [501404] = "UGCTask_StopParticleEffectOnBody",
+  [501501] = "UGCTask_PlaySoundEffectOnPos",
+  [510201] = "UGCTask_MoveToPos",
+  [510202] = "UGCTask_MoveToPosRandom",
+  [510203] = "UGCTask_FollowTarget",
+  [510204] = "UGCTask_PathMove",
+  [510205] = "UGCTask_LeavePos",
+  [510206] = "UGCTask_AreaRandomMove",
+  [510207] = "UGCTask_ChangMoveType",
+  [510301] = "UGCTask_AttackMelee",
+  [510302] = "UGCTask_AttackRanged",
+  [510303] = "UGCTask_AttackByWeapon",
+  [510304] = "UGCTask_AttackRangedCharged",
+  [510305] = "UGCTask_AttackMeleeCombo",
+  [510306] = "UGCTask_AttackMeleeComboIndex",
+  [510307] = "UGCTask_SkillGravitationBomb",
+  [510308] = "UGCTask_ShieldDefenceEnable",
+  [510309] = "UGCTask_ShieldDefenceDisable",
+  [510310] = "UGCTask_BuffToAdd",
+  [510311] = "UGCTask_BuffToRemove",
+  [510312] = "UGCTask_BuffToReplace",
+  [510320] = "UGCTask_KillTarget",
+  [510321] = "UGCTask_RemoveTarget",
+  [510330] = "UGCTask_PickupTarget",
+  [510331] = "UGCTask_PutdownTarget"
+}
+
+function AITaskProxy:GetAIApi(id)
+  if not id then
+    return
+  end
+  return self.AIApi[id]
+end
+
+function AITaskProxy:GetAINodeName(id)
+  if not id then
+    return
+  end
+  return self.AINodeName[id]
+end

@@ -1,0 +1,7 @@
+require("luascript.ugc.framework.components.Transform")
+require("luascript.ugc.framework.components.Model")
+require("luascript.ugc.framework.components.Physics")
+require("luascript.ugc.framework.components.ActionGroup")
+require("luascript.ugc.framework.components.Rebound")
+require("luascript.ugc.framework.components.Effect")
+require("luascript.ugc.framework.components.PlayEffect")

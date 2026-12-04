@@ -1,0 +1,37 @@
+{
+  "settings": {
+    "auto_attach": false,
+    "auto_attach_all": true,
+    "unload_on_exit": true,
+    "block_infinite_loop": true,
+    "guard_timeout_ms": 2500,
+    "track_stop_globals": true,
+    "game_exe_path": "C:\\Users\\pluto\\AppData\\Roaming\\miniworldOverseasgame\\MiniGameApp.exe",
+    "game_launch_args": "parenthwnd=0",
+    "hotkey_master_enabled": true,
+    "hotkey_default_scope": "game",
+    "hotkey_poll_ms": 20,
+    "hotkey_default_cooldown_ms": 250,
+    "hotkey_prefer_tab_buffer": true,
+    "editor_font_size": 11,
+    "restore_session": true,
+    "auto_save_on_run": false,
+    "log_max_lines": 1000
+  },
+  "ui": {
+    "geometry": "1160x720+230+105",
+    "log_collapsed": false,
+    "sash_ratio": 0.7
+  },
+  "session": {
+    "open_files": [
+      "D:\\PROJECT MINI WORLD\\MiniGameLuaLauncher\\Release\\scripts\\Theo Dõi lấy thông tin.lua"
+    ],
+    "active_file": "D:\\PROJECT MINI WORLD\\MiniGameLuaLauncher\\Release\\scripts\\Theo Dõi lấy thông tin.lua",
+    "recent_files": [
+      "D:\\PROJECT MINI WORLD\\MiniGameLuaLauncher\\Release\\scripts\\Theo Dõi lấy thông tin.lua"
+    ],
+    "pinned_scripts": []
+  },
+  "hotkeys": []
+}

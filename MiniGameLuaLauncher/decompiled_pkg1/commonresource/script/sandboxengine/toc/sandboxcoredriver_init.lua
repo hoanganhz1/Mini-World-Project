@@ -1,0 +1,7 @@
+require("sandboxengine.commonbase.SandboxClass")
+require("sandboxengine.common.sandbox_global_func")
+require("sandboxengine.sandboxengine.sandboxcore.driver.SandboxLuaCore")
+require("sandboxengine.sandboxengine.sandboxcore.driver.SandboxLuaDispatcherMgr")
+require("sandboxengine.sandboxengine.sandboxcore.driver.SandboxLuaSchedulerMgr")
+require("sandboxengine.sandboxengine.sandboxcore.driver.SandboxLuaPluginMgr")
+require("sandboxengine.sandboxengine.sandboxcore.driver.SandboxLuaObject")
