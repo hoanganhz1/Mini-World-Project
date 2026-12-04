@@ -1,6 +1,0 @@
-require("luascript.ugc.common.common_init")
-require("luascript.ugc.utils.utils_init")
-require("luascript.ugc.framework.framework_init")
-require("luascript.ugc.runtime.runtime_init")
-require("luascript.ugc.scriptsupport.scriptsupport_init")
-require("luascript.ugc.resource.resource_init")

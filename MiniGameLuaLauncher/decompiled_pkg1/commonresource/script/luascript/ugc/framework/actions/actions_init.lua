@@ -1,6 +1,0 @@
-require("luascript.ugc.framework.actions.ActionBase")
-require("luascript.ugc.framework.actions.ActionLine")
-require("luascript.ugc.framework.actions.ActionCircle")
-require("luascript.ugc.framework.actions.ActionPendulum")
-require("luascript.ugc.framework.actions.ActionPath")
-require("luascript.ugc.framework.actions.ActionScale")
