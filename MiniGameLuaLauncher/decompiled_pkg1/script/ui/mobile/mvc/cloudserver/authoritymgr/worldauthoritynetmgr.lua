@@ -1,4 +1,0 @@
-WorldAuthorityNetMgr = {
-  SendOperateFriendMsg = function()
-  end
-}

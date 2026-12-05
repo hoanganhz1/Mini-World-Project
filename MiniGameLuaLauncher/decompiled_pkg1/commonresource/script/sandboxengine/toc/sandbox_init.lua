@@ -1,7 +1,0 @@
-require("sandboxengine.gamemodulecfg.GameModuleCfg")
-require("sandboxengine.init.InitSystem")
-require("sandboxengine.sandboxengine.sandboxcore.runtime.SandboxRuntime")
-require("sandboxengine.gameruntime.GameRuntime")
-require("sandboxengine.plugin.PluginManager")
-require("sandboxengine.gamelogic.PermitsCallModuleScript")
-require("sandboxengine.gameactor.ActorComponentCallModule")

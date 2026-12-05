@@ -1,6 +1,0 @@
-require("ui/mobile/uicommon.lua")
-require("ui/mobile/http.lua")
-GameUI:LoadXmlForLua("ui/mobile/cursor.xml")
-GameUI:LoadXmlForLua("ui/mobile/Fonts.xml")
-GameUI:LoadXmlForLua("ui/mobile/loading.xml")
-require("luascript/init.lua")
