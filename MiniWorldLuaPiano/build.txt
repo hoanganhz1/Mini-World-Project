@@ -1,0 +1,26 @@
+Set-Location "D:\PROJECT MINI WORLD\MiniWorldLuaPiano"
+
+$targets = @(
+    "src",
+    "cache",
+    "venv",
+    ".venv",
+    "__pycache__",
+    "piano_data.json",
+    "requirements.txt",
+    "native\obj",
+    "bin\PianoOverlay.exp",
+    "bin\PianoOverlay.lib",
+    "bin\PianoOverlay.pdb",
+    "bin\PianoOverlay.ilk"
+)
+
+foreach ($item in $targets) {
+    if (Test-Path $item) {
+        Remove-Item -Path $item -Recurse -Force
+        Write-Host "[DA XOA] $item" -ForegroundColor Yellow
+    }
+}
+
+Write-Host "`nCau truc thu muc goc sau khi tinh gon:" -ForegroundColor Green
+Get-ChildItem -Name
