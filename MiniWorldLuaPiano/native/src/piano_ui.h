@@ -18,8 +18,8 @@ public:
     void Render(PianoController& ctrl, const PianoSnapshot& s, bool& want_unload) {
         ImGuiIO& io = ImGui::GetIO();
         ImVec2 disp = io.DisplaySize;
-        float win_w = std::min(1080.0f, disp.x - 32.0f);
-        float win_h = std::min(680.0f, disp.y - 32.0f);
+        float win_w = std::min(1100.0f, disp.x - 32.0f);
+        float win_h = std::min(690.0f, disp.y - 32.0f);
         ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowPos(ImVec2((disp.x - win_w) * 0.5f, (disp.y - win_h) * 0.5f), ImGuiCond_FirstUseEver);
 
@@ -39,7 +39,7 @@ public:
         float avail_h = std::max(300.0f, ImGui::GetContentRegionAvail().y);
         if (ImGui::BeginChild("##studio_body", ImVec2(0, avail_h), false)) {
             if (show_sidebar_) {
-                float left_w = std::max(255.0f, std::min(320.0f, ImGui::GetContentRegionAvail().x * 0.30f));
+                float left_w = std::max(250.0f, std::min(315.0f, ImGui::GetContentRegionAvail().x * 0.29f));
                 if (ImGui::BeginChild("##left_col", ImVec2(left_w, 0), true)) {
                     RenderLeftPane(ctrl, s);
                 }
@@ -55,15 +55,28 @@ public:
         ImGui::EndChild();
 
         RenderNewPlaylistModal(ctrl);
+        RenderExportMidiModal(ctrl, s);
         ImGui::End();
     }
 
 private:
+    enum class DragKind { None, Move, ResizeTop };
+
     bool show_sidebar_ = true;
-    bool practice_3oct_ = true;   // true = 3 Quang (21 phim co nhan Z-M / A-J / Q-U), false = Full 7 Quang
-    bool fold_to_3oct_ = true;    // Gap cac not ngoai 3 quang vao dung 3 hang phim
+    bool practice_3oct_ = true;
+    bool fold_to_3oct_ = true;
     bool show_note_labels_on_bars_ = true;
-    float fall_window_sec_ = 2.8f; // Thoi gian not roi tu dinh xuong vach cham (giay)
+    float fall_window_sec_ = 2.8f;
+
+    // Trang thai trinh sua not tren Piano Roll
+    bool edit_mode_ = false;
+    int snap_idx_ = 2;             // 0=Tat, 1=0.05s, 2=0.10s, 3=0.125s, 4=0.25s
+    float default_note_dur_ = 0.30f;
+    DragKind drag_kind_ = DragKind::None;
+    int drag_idx_ = -1;
+    MidiNote drag_preview_{};
+    float drag_time_offset_ = 0.0f;
+    int last_preview_pitch_ = -1;
 
     char search_buf_[128]{};
     char new_pl_buf_[64]{};
@@ -71,6 +84,12 @@ private:
     int selected_pl_song_ = -1;
     bool dragging_seek_ = false;
     float seek_preview_ = 0.0f;
+
+    char export_name_buf_[128]{};
+    bool open_export_popup_ = false;
+    bool exp_bake_speed_ = true;
+    bool exp_bake_tp_ = true;
+    bool exp_fold_3oct_ = false;
 
     static void FormatTime(float sec, char* out, size_t n) {
         int s = std::max(0, static_cast<int>(sec));
@@ -84,6 +103,25 @@ private:
         return std::min(s.total_time, s.cur_time + dt * s.speed);
     }
 
+    float CurrentSnapSec() const {
+        static constexpr float kSnaps[5] = { 0.0f, 0.05f, 0.10f, 0.125f, 0.25f };
+        return kSnaps[std::max(0, std::min(4, snap_idx_))];
+    }
+
+    float ApplySnap(float t) const {
+        float g = CurrentSnapSec();
+        if (g > 0.001f) t = std::round(t / g) * g;
+        return std::max(0.0f, t);
+    }
+
+    static std::string MidiPitchName(int midi) {
+        static constexpr const char* kNames[12] = {
+            "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+        };
+        int oct = (midi / 12) - 1;
+        return std::string(kNames[midi % 12]) + std::to_string(oct);
+    }
+
     void RenderTopBar(PianoController& ctrl, const PianoSnapshot& s, bool& want_unload) {
         ImVec4 dot_col = s.bridge_ready
             ? (s.piano_ui_open ? ImVec4(0.06f, 0.73f, 0.51f, 1.0f) : ImVec4(0.96f, 0.62f, 0.04f, 1.0f))
@@ -94,7 +132,6 @@ private:
         ImGui::TextUnformatted("MiniWorld Piano");
         ImGui::SameLine(0, 14);
 
-        // Nut chuyen nhanh che do: Tu dan <-> Tap dan (Chi not roi)
         bool is_auto = s.auto_play;
         ImGui::PushStyleColor(ImGuiCol_Button, is_auto ? ImVec4(0.02f, 0.52f, 0.78f, 1.0f) : ImVec4(0.12f, 0.16f, 0.26f, 1.0f));
         if (ImGui::Button("▶ Tự đàn")) {
@@ -109,7 +146,6 @@ private:
         }
         ImGui::PopStyleColor();
 
-        // Cum nut ben phai
         float right_w = 425.0f;
         float avail = ImGui::GetContentRegionAvail().x;
         if (avail > right_w) {
@@ -172,6 +208,8 @@ private:
                         if (ImGui::Selectable(lbl.c_str(), is_cur, ImGuiSelectableFlags_AllowDoubleClick,
                                               ImVec2(ImGui::GetContentRegionAvail().x - btn_w - 6.0f, 21.0f))) {
                             if (ImGui::IsMouseDoubleClicked(0)) {
+                                drag_kind_ = DragKind::None;
+                                drag_idx_ = -1;
                                 ctrl.PlayFromLibrary(i);
                             }
                         }
@@ -227,6 +265,8 @@ private:
                             if (ImGui::Selectable(row_txt.c_str(), sel, ImGuiSelectableFlags_AllowDoubleClick)) {
                                 selected_pl_song_ = i;
                                 if (ImGui::IsMouseDoubleClicked(0)) {
+                                    drag_kind_ = DragKind::None;
+                                    drag_idx_ = -1;
                                     ctrl.PlayFromPlaylist(s.active_playlist_idx, i);
                                 }
                             }
@@ -237,6 +277,8 @@ private:
 
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.58f, 0.40f, 1.0f));
                     if (ImGui::Button("▶ Phát DS")) {
+                        drag_kind_ = DragKind::None;
+                        drag_idx_ = -1;
                         ctrl.PlayFromPlaylist(s.active_playlist_idx, -1);
                     }
                     ImGui::PopStyleColor();
@@ -264,11 +306,11 @@ private:
     }
 
     void RenderRightStage(PianoController& ctrl, const PianoSnapshot& s) {
-        // 1. Khung dieu khien gon phia tren
-        if (ImGui::BeginChild("##deck", ImVec2(0, 122.0f), true, ImGuiWindowFlags_NoScrollbar)) {
+        float deck_h = edit_mode_ ? 148.0f : 122.0f;
+        if (ImGui::BeginChild("##deck", ImVec2(0, deck_h), true, ImGuiWindowFlags_NoScrollbar)) {
             // Hang 1: Ten bai + trang thai
             ImGui::TextColored(s.auto_play ? ImVec4(0.22f, 0.74f, 0.97f, 1.0f) : ImVec4(0.20f, 0.83f, 0.60f, 1.0f),
-                               "%s", s.current_title.empty() ? "Nhấp đúp 1 bài MIDI ở cột trái để bắt đầu" : s.current_title.c_str());
+                               "%s", s.current_title.empty() ? "Nhấp đúp 1 bài MIDI hoặc bấm '+ Bài mới' để tự soạn" : s.current_title.c_str());
             ImGui::SameLine(0, 12);
             ImGui::TextDisabled("— %s", s.status_msg.c_str());
 
@@ -306,7 +348,7 @@ private:
             bool playing = (s.play_state == "PLAYING");
             ImGui::PushStyleColor(ImGuiCol_Button, playing ? ImVec4(0.85f, 0.55f, 0.04f, 1.0f)
                                                            : ImVec4(0.06f, 0.62f, 0.42f, 1.0f));
-            if (ImGui::Button(playing ? "⏸ Dừng" : (s.play_state == "PAUSED" ? "▶ Tiếp" : "▶ Phát"), ImVec2(88, 28))) {
+            if (ImGui::Button(playing ? "⏸ Dừng" : (s.play_state == "PAUSED" ? "▶ Tiếp" : "▶ Phát"), ImVec2(84, 28))) {
                 ctrl.TogglePlayPause();
             }
             ImGui::PopStyleColor();
@@ -320,60 +362,100 @@ private:
             ImGui::SameLine(0, 4);
             if (ImGui::Button("⏭", ImVec2(32, 28))) ctrl.NextTrack();
 
-            ImGui::SameLine(0, 12);
+            ImGui::SameLine(0, 10);
             static const char* kModeNames[4] = { "Tuần tự", "Lặp DS", "Lặp 1 bài", "Ngẫu nhiên" };
-            if (ImGui::Button(kModeNames[static_cast<int>(s.play_mode)], ImVec2(84, 28))) {
+            if (ImGui::Button(kModeNames[static_cast<int>(s.play_mode)], ImVec2(80, 28))) {
                 ctrl.SetPlayMode(static_cast<PlayMode>((static_cast<int>(s.play_mode) + 1) % 4));
             }
 
-            ImGui::SameLine(0, 10);
+            ImGui::SameLine(0, 8);
             float sp = s.speed;
-            ImGui::SetNextItemWidth(86.0f);
+            ImGui::SetNextItemWidth(84.0f);
             if (ImGui::SliderFloat("##spd", &sp, 0.30f, 2.00f, "Tốc %.2fx")) {
                 ctrl.SetSpeed(sp);
             }
 
             ImGui::SameLine(0, 6);
             int tp = s.transpose;
-            ImGui::SetNextItemWidth(78.0f);
+            ImGui::SetNextItemWidth(76.0f);
             if (ImGui::SliderInt("##tp", &tp, -12, 12, "Tông %+d")) {
                 ctrl.SetTranspose(tp);
             }
 
-            // Hang 4: Tuy chinh hien thi Not roi & Quang tap dan
-            if (ImGui::SmallButton(practice_3oct_ ? "Khung: 3 Quãng (Phím)" : "Khung: 7 Quãng (Full)")) {
+            // Hang 4: Khung quãng + Nốt rơi + Sửa nốt + Bài mới + Lưu .mid
+            if (ImGui::SmallButton(practice_3oct_ ? "3 Quãng" : "7 Quãng")) {
                 practice_3oct_ = !practice_3oct_;
             }
             if (practice_3oct_) {
-                ImGui::SameLine(0, 8);
+                ImGui::SameLine(0, 5);
                 int fr = s.game_vocal_range;
                 if (ImGui::SmallButton("-")) ctrl.SetGameVocalRange(fr - 1);
-                ImGui::SameLine(0, 4);
+                ImGui::SameLine(0, 3);
                 ImGui::Text("C%d–B%d", fr, fr + 2);
-                ImGui::SameLine(0, 4);
+                ImGui::SameLine(0, 3);
                 if (ImGui::SmallButton("+")) ctrl.SetGameVocalRange(fr + 1);
-
-                ImGui::SameLine(0, 10);
-                ImGui::Checkbox("Gấp vào 3 quãng", &fold_to_3oct_);
+                ImGui::SameLine(0, 6);
+                ImGui::Checkbox("Gấp 3Q", &fold_to_3oct_);
             }
-            ImGui::SameLine(0, 10);
-            ImGui::SetNextItemWidth(92.0f);
+            ImGui::SameLine(0, 6);
+            ImGui::SetNextItemWidth(78.0f);
             ImGui::SliderFloat("##fall", &fall_window_sec_, 1.5f, 5.0f, "Rơi %.1fs");
+            ImGui::SameLine(0, 6);
+            ImGui::Checkbox("Chữ", &show_note_labels_on_bars_);
+
             ImGui::SameLine(0, 8);
-            ImGui::Checkbox("Chữ trên nốt", &show_note_labels_on_bars_);
+            ImGui::PushStyleColor(ImGuiCol_Button, edit_mode_ ? ImVec4(0.76f, 0.34f, 0.05f, 1.0f)
+                                                              : ImVec4(0.18f, 0.24f, 0.38f, 1.0f));
+            if (ImGui::SmallButton(edit_mode_ ? "● Đang sửa nốt" : "Sửa nốt")) {
+                edit_mode_ = !edit_mode_;
+                drag_kind_ = DragKind::None;
+                drag_idx_ = -1;
+                if (edit_mode_) ctrl.PauseIfPlaying();
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine(0, 5);
+            if (ImGui::SmallButton("+ Bài mới")) {
+                ctrl.CreateBlankSong();
+                edit_mode_ = true;
+                drag_kind_ = DragKind::None;
+                drag_idx_ = -1;
+            }
+
+            ImGui::SameLine(0, 5);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.85f, 1.0f));
+            if (ImGui::SmallButton("Lưu .mid")) {
+                std::string def_name = s.current_title.empty() ? "custom_song" : (s.current_title + "_custom");
+                std::snprintf(export_name_buf_, sizeof(export_name_buf_), "%s", def_name.c_str());
+                exp_fold_3oct_ = practice_3oct_ && fold_to_3oct_;
+                open_export_popup_ = true;
+            }
+            ImGui::PopStyleColor();
+
+            // Hang 5 (chi hien khi dang bat che do Sua not)
+            if (edit_mode_) {
+                static const char* kSnapLabels[5] = { "Lưới: Tắt", "Lưới: 0.05s", "Lưới: 0.10s", "Lưới: 0.125s", "Lưới: 0.25s" };
+                if (ImGui::SmallButton(kSnapLabels[snap_idx_])) {
+                    snap_idx_ = (snap_idx_ + 1) % 5;
+                }
+                ImGui::SameLine(0, 8);
+                ImGui::SetNextItemWidth(92.0f);
+                ImGui::SliderFloat("##defdur", &default_note_dur_, 0.10f, 1.50f, "Dài %.2fs");
+                ImGui::SameLine(0, 10);
+                ImGui::TextColored(ImVec4(0.98f, 0.75f, 0.25f, 1.0f),
+                                   "Trái: Thêm/Kéo • Mép trên: Đổi độ dài • Phải: Xóa • Lăn chuột: Tua");
+            }
         }
         ImGui::EndChild();
 
         ImGui::Spacing();
 
-        // 2. Khu vuc chinh: Hieu ung Not roi (Piano Roll) + Ban phim chan not nhac
         if (ImGui::BeginChild("##roll_stage", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             RenderFallingNotesAndKeyboard(ctrl, s);
         }
         ImGui::EndChild();
     }
 
-    // Ve hieu ung not roi 60 FPS + ban phim co nhan phim may tinh ngay chan moi cot not
     void RenderFallingNotesAndKeyboard(PianoController& ctrl, const PianoSnapshot& s) {
         static constexpr int WHITE_OFFSETS[7] = { 0, 2, 4, 5, 7, 9, 11 };
         static constexpr int BLACK_SLOTS[5]   = { 0, 1, 3, 4, 5 };
@@ -381,7 +463,6 @@ private:
         static constexpr const char* WHITE_NOTE_NAMES[7] = { "C", "D", "E", "F", "G", "A", "B" };
         static constexpr const char* BLACK_NOTE_NAMES[5] = { "C#", "D#", "F#", "G#", "A#" };
 
-        // Nhan phim 3 hang chuan Mini World (Tu quang thap -> quang cao)
         static constexpr const char* ROW_KEY_LABELS[3][7] = {
             { "Z", "X", "C", "V", "B", "N", "M" },
             { "A", "S", "D", "F", "G", "H", "J" },
@@ -392,14 +473,12 @@ private:
             { 'A', 'S', 'D', 'F', 'G', 'H', 'J' },
             { 'Q', 'W', 'E', 'R', 'T', 'Y', 'U' }
         };
-
-        // Mau theo 3 hang phim (de nhin nhanh quang thap / giua / cao khi tap)
         static constexpr ImU32 ROW_COLORS[3] = {
-            IM_COL32(139, 92, 246, 235),  // Hang duoi Z-M: Tim
-            IM_COL32(56, 189, 248, 240),  // Hang giua A-J: Xanh duong sang
-            IM_COL32(52, 211, 153, 240)   // Hang tren Q-U: Xanh ngoc
+            IM_COL32(139, 92, 246, 235),
+            IM_COL32(56, 189, 248, 240),
+            IM_COL32(52, 211, 153, 240)
         };
-        static constexpr ImU32 BLACK_BAR_COL = IM_COL32(245, 158, 11, 245); // Phim den: Vang cam
+        static constexpr ImU32 BLACK_BAR_COL = IM_COL32(245, 158, 11, 245);
 
         const int num_octaves = practice_3oct_ ? 3 : 7;
         const int start_oct   = practice_3oct_ ? std::max(1, std::min(5, s.game_vocal_range)) : 1;
@@ -413,24 +492,28 @@ private:
         float kb_h     = std::max(88.0f, std::min(118.0f, canvas_h * 0.28f));
         float roll_h   = canvas_h - kb_h;
 
-        ImVec2 p0    = ImGui::GetCursorScreenPos();
-        float hit_y  = p0.y + roll_h;
-        float ww     = canvas_w / static_cast<float>(total_white);
-        float bw     = ww * 0.60f;
-        float bh     = kb_h * 0.56f;
+        ImVec2 p0   = ImGui::GetCursorScreenPos();
+        float hit_y = p0.y + roll_h;
+        float ww    = canvas_w / static_cast<float>(total_white);
+        float bw    = ww * 0.60f;
+        float bh    = kb_h * 0.56f;
 
-        // Vung tuong tac chuot chi nam o ban phim (khong chan keo cua so)
+        // 1. Hai vung nhan chuot tach biet: Khung not roi (tren) & Ban phim (duoi)
+        ImGui::SetCursorScreenPos(p0);
+        ImGui::InvisibleButton("##piano_roll_canvas", ImVec2(canvas_w, roll_h));
+        bool roll_hovered = ImGui::IsItemHovered();
+
         ImGui::SetCursorScreenPos(ImVec2(p0.x, hit_y));
         ImGui::InvisibleButton("##piano_kb_footer", ImVec2(canvas_w, kb_h));
         bool kb_clicked = ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         ImVec2 mp = ImGui::GetMousePos();
 
-        // Bang toa do X chinh xac cho tung phim MIDI trong khung hien thi
+        // Toa do X cho tung phim MIDI
         struct KeyGeom {
             bool valid = false;
             bool is_black = false;
             int rel_oct = 0;
-            int idx_in_oct = 0; // 0..6 (trang) hoac 0..4 (den)
+            int idx_in_oct = 0;
             float x0 = 0.0f;
             float x1 = 0.0f;
         };
@@ -454,7 +537,32 @@ private:
             }
         }
 
-        // Xu ly click chuot danh tay tren phim
+        auto pitchFromX = [&](float x) -> int {
+            for (int m = min_midi; m <= max_midi; ++m) {
+                if (geom[m].valid && geom[m].is_black && x >= geom[m].x0 && x <= geom[m].x1) {
+                    return m;
+                }
+            }
+            for (int m = min_midi; m <= max_midi; ++m) {
+                if (geom[m].valid && !geom[m].is_black && x >= geom[m].x0 && x <= geom[m].x1) {
+                    return m;
+                }
+            }
+            return -1;
+        };
+
+        auto mapVisualPitch = [&](int raw_pitch) -> int {
+            int p = raw_pitch + s.transpose;
+            while (p < 24) p += 12;
+            while (p > 107) p -= 12;
+            if (practice_3oct_ && fold_to_3oct_) {
+                while (p < min_midi) p += 12;
+                while (p > max_midi) p -= 12;
+            }
+            return p;
+        };
+
+        // Xu ly click chuot danh tay tren ban phim duoi
         if (kb_clicked) {
             int clicked_midi = -1;
             for (int m = min_midi; m <= max_midi && clicked_midi < 0; ++m) {
@@ -479,12 +587,141 @@ private:
             }
         }
 
+        float cur_t = ComputeSmoothTime(s);
+        float lookahead = std::max(1.2f, fall_window_sec_);
+        float px_per_sec = roll_h / lookahead;
+
+        // Lan chuot tren khung not roi de tua nhanh tien/lui
+        if (roll_hovered) {
+            float wheel = ImGui::GetIO().MouseWheel;
+            if (std::fabs(wheel) > 0.01f) {
+                float step = ImGui::GetIO().KeyShift ? 1.5f : 0.40f;
+                ctrl.Seek(wheel * step, true);
+                cur_t = std::max(0.0f, std::min(std::max(1.0f, s.total_time), cur_t + wheel * step));
+            }
+        }
+
+        // === XU LY TUONG TAC SUA NOT (THEM / KEO / DOI DO DAI / XOA) ===
+        int hovered_note_idx = -1;
+        DragKind hovered_kind = DragKind::None;
+
+        if (edit_mode_ && s.song_notes) {
+            const auto& notes = *s.song_notes;
+            if (drag_idx_ >= static_cast<int>(notes.size())) {
+                drag_kind_ = DragKind::None;
+                drag_idx_ = -1;
+            }
+
+            // Tim not dang bi chuot tro vao (uu tien phim den truoc vi ve de len tren)
+            if (roll_hovered && drag_kind_ == DragKind::None) {
+                float min_scan = std::max(0.0f, cur_t - 6.5f);
+                auto it_begin = std::lower_bound(
+                    notes.begin(), notes.end(), min_scan,
+                    [](const MidiNote& a, float t) { return a.start < t; }
+                );
+                for (int pass = 1; pass >= 0 && hovered_note_idx < 0; --pass) {
+                    for (auto it = it_begin; it != notes.end(); ++it) {
+                        if (it->start > cur_t + lookahead + 0.1f) break;
+                        float t_start = it->start - cur_t;
+                        float t_end   = (it->start + it->duration) - cur_t;
+                        if (t_end < -0.05f) continue;
+
+                        int p = mapVisualPitch(it->pitch);
+                        if (p < min_midi || p > max_midi || !geom[p].valid) continue;
+                        const KeyGeom& kg = geom[p];
+                        if ((pass == 0 && kg.is_black) || (pass == 1 && !kg.is_black)) continue;
+
+                        float y_bot = hit_y - t_start * px_per_sec;
+                        float y_top = hit_y - t_end * px_per_sec;
+                        if (y_bot - y_top < 14.0f) y_top = y_bot - 14.0f;
+
+                        float pad = kg.is_black ? 1.0f : 2.0f;
+                        if (mp.x >= kg.x0 + pad - 1.5f && mp.x <= kg.x1 - pad + 1.5f &&
+                            mp.y >= y_top - 4.0f && mp.y <= y_bot + 3.0f) {
+                            hovered_note_idx = static_cast<int>(it - notes.begin());
+                            hovered_kind = (mp.y <= y_top + 7.5f) ? DragKind::ResizeTop : DragKind::Move;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Hien con tro chuot truc quan
+            if (drag_kind_ == DragKind::ResizeTop || hovered_kind == DragKind::ResizeTop) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+            } else if (drag_kind_ == DragKind::Move || hovered_kind == DragKind::Move) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+
+            // Click phai vao not -> Xoa not
+            if (roll_hovered && drag_kind_ == DragKind::None && hovered_note_idx >= 0 &&
+                ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                ctrl.DeleteNote(static_cast<size_t>(hovered_note_idx));
+                hovered_note_idx = -1;
+            }
+            // Click trai vao not -> Bat dau keo di chuyen hoac doi do dai
+            else if (roll_hovered && drag_kind_ == DragKind::None && hovered_note_idx >= 0 &&
+                     ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                drag_kind_ = hovered_kind;
+                drag_idx_ = hovered_note_idx;
+                drag_preview_ = notes[static_cast<size_t>(drag_idx_)];
+                float mouse_t = cur_t + (hit_y - mp.y) / px_per_sec;
+                drag_time_offset_ = mouse_t - drag_preview_.start;
+                last_preview_pitch_ = mapVisualPitch(drag_preview_.pitch);
+                ctrl.PlayManualNote(last_preview_pitch_);
+            }
+            // Click trai vao khoang trong -> Them not moi ngay tai cho
+            else if (roll_hovered && drag_kind_ == DragKind::None && hovered_note_idx < 0 &&
+                     ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                int vis_p = pitchFromX(mp.x);
+                if (vis_p >= 24 && vis_p <= 107) {
+                    float raw_t = cur_t + (hit_y - mp.y) / px_per_sec;
+                    float snapped_t = ApplySnap(raw_t);
+                    int store_p = std::max(24, std::min(107, vis_p - s.transpose));
+                    ctrl.AddNote(MidiNote{ snapped_t, default_note_dur_, store_p });
+                    ctrl.PlayManualNote(vis_p);
+                }
+            }
+
+            // Dang giu chuot keo not
+            if (drag_kind_ != DragKind::None && drag_idx_ >= 0) {
+                if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                    float mouse_t = cur_t + (hit_y - mp.y) / px_per_sec;
+                    if (drag_kind_ == DragKind::Move) {
+                        drag_preview_.start = ApplySnap(mouse_t - drag_time_offset_);
+                        int vis_p = pitchFromX(mp.x);
+                        if (vis_p >= 24 && vis_p <= 107) {
+                            drag_preview_.pitch = std::max(24, std::min(107, vis_p - s.transpose));
+                            if (vis_p != last_preview_pitch_) {
+                                last_preview_pitch_ = vis_p;
+                                ctrl.PlayManualNote(vis_p);
+                            }
+                        }
+                    } else if (drag_kind_ == DragKind::ResizeTop) {
+                        float end_t = ApplySnap(mouse_t);
+                        float min_dur = std::max(0.08f, CurrentSnapSec());
+                        drag_preview_.duration = std::max(min_dur, std::min(6.0f, end_t - drag_preview_.start));
+                    }
+                } else {
+                    // Nha chuot -> Luu vi tri/do dai moi
+                    ctrl.UpdateNote(static_cast<size_t>(drag_idx_), drag_preview_);
+                    drag_kind_ = DragKind::None;
+                    drag_idx_ = -1;
+                }
+            }
+        } else {
+            drag_kind_ = DragKind::None;
+            drag_idx_ = -1;
+        }
+
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
         // === PHAN 1: NEN & LUOI COT NOT ROI ===
         dl->AddRectFilled(p0, ImVec2(p0.x + canvas_w, hit_y), IM_COL32(8, 12, 22, 245));
+        if (edit_mode_) {
+            dl->AddRect(p0, ImVec2(p0.x + canvas_w, hit_y), IM_COL32(245, 158, 11, 175), 0.0f, 0, 1.5f);
+        }
 
-        // To nen nhat cho cac cot phim den + ke duong doc phan cach quang
         for (int ro = 0; ro < num_octaves; ++ro) {
             int base_m = min_midi + ro * 12;
             for (int w = 0; w < 7; ++w) {
@@ -498,21 +735,27 @@ private:
             }
         }
 
-        // Ke luoi ngang nhip giay troi muot theo thoi gian
-        float cur_t = ComputeSmoothTime(s);
-        float lookahead = std::max(1.2f, fall_window_sec_);
-        float px_per_sec = roll_h / lookahead;
-
-        float first_sec = std::floor(cur_t) + 1.0f;
-        for (float gs = first_sec; gs < cur_t + lookahead; gs += 1.0f) {
+        // Luoi ngang theo giay (va luoi phu 0.25s khi dang o che do Sua not)
+        float grid_step = edit_mode_ ? 0.25f : 1.0f;
+        float first_g = std::floor(cur_t / grid_step) * grid_step + grid_step;
+        for (float gs = first_g; gs < cur_t + lookahead; gs += grid_step) {
             float gy = hit_y - (gs - cur_t) * px_per_sec;
             if (gy > p0.y && gy < hit_y) {
-                dl->AddLine(ImVec2(p0.x, gy), ImVec2(p0.x + canvas_w, gy), IM_COL32(30, 41, 59, 110), 1.0f);
+                bool whole_sec = std::fabs(gs - std::round(gs)) < 0.01f;
+                ImU32 gcol = whole_sec ? IM_COL32(51, 65, 85, 145) : IM_COL32(30, 41, 59, 65);
+                dl->AddLine(ImVec2(p0.x, gy), ImVec2(p0.x + canvas_w, gy), gcol, whole_sec ? 1.2f : 1.0f);
+                if (edit_mode_ && whole_sec) {
+                    char slbl[16];
+                    FormatTime(gs, slbl, sizeof(slbl));
+                    dl->AddText(ImVec2(p0.x + 4.0f, gy - 14.0f), IM_COL32(100, 116, 139, 175), slbl);
+                }
             }
         }
 
         // === PHAN 2: VE CAC THANH NOT ROI ===
         std::array<bool, 128> hitting_keys{};
+        dl->PushClipRect(p0, ImVec2(p0.x + canvas_w, hit_y), true);
+
         if (s.song_notes && !s.song_notes->empty()) {
             const auto& notes = *s.song_notes;
             float min_start_scan = std::max(0.0f, cur_t - 6.5f);
@@ -521,78 +764,118 @@ private:
                 [](const MidiNote& a, float t) { return a.start < t; }
             );
 
-            dl->PushClipRect(p0, ImVec2(p0.x + canvas_w, hit_y), true);
+            auto drawSingleNote = [&](const MidiNote& nt, int idx, int pass) {
+                float t_start = nt.start - cur_t;
+                float t_end   = (nt.start + nt.duration) - cur_t;
+                if (t_end < -0.05f || t_start > lookahead + 0.1f) return;
 
-            // Ve 2 luot: luot 0 = phim trang, luot 1 = phim den (noi len tren)
+                int p = mapVisualPitch(nt.pitch);
+                if (p < min_midi || p > max_midi || !geom[p].valid) return;
+
+                const KeyGeom& kg = geom[p];
+                if ((pass == 0 && kg.is_black) || (pass == 1 && !kg.is_black)) return;
+
+                bool is_hit = (t_start <= 0.04f && t_end >= -0.05f);
+                if (is_hit) hitting_keys[p] = true;
+
+                float y_bot = hit_y - t_start * px_per_sec;
+                float y_top = hit_y - t_end * px_per_sec;
+                if (y_bot - y_top < 14.0f) y_top = y_bot - 14.0f;
+
+                float pad = kg.is_black ? 1.0f : 2.0f;
+                ImVec2 a(kg.x0 + pad, y_top);
+                ImVec2 b(kg.x1 - pad, y_bot);
+
+                ImU32 fill_col = kg.is_black
+                    ? BLACK_BAR_COL
+                    : ROW_COLORS[practice_3oct_ ? kg.rel_oct : (kg.rel_oct % 3)];
+
+                bool is_sel = edit_mode_ && (idx == drag_idx_ || idx == hovered_note_idx);
+                if (is_hit || is_sel) {
+                    dl->AddRectFilled(ImVec2(a.x - 1.5f, a.y - 1.5f), ImVec2(b.x + 1.5f, b.y + 1.5f),
+                                      is_sel ? IM_COL32(255, 255, 255, 130) : IM_COL32(255, 255, 255, 85), 5.0f);
+                }
+                dl->AddRectFilled(a, b, fill_col, 4.0f);
+                dl->AddRect(a, b, (is_hit || is_sel) ? IM_COL32(255, 255, 255, 245) : IM_COL32(15, 23, 42, 180),
+                            4.0f, 0, is_sel ? 2.0f : 1.0f);
+
+                // Tay nam keo do dai o mep tren khi o che do Sua not
+                if (edit_mode_ && (b.x - a.x) >= 8.0f) {
+                    dl->AddRectFilled(ImVec2(a.x + 2.0f, a.y + 1.0f), ImVec2(b.x - 2.0f, a.y + 4.0f),
+                                      is_sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 115), 2.0f);
+                }
+
+                if (show_note_labels_on_bars_ && practice_3oct_ && (b.y - a.y) >= 16.0f && (b.x - a.x) >= 14.0f) {
+                    const char* txt = kg.is_black
+                        ? BLACK_NOTE_NAMES[kg.idx_in_oct]
+                        : ROW_KEY_LABELS[kg.rel_oct][kg.idx_in_oct];
+                    ImVec2 ts = ImGui::CalcTextSize(txt);
+                    float tx = (a.x + b.x - ts.x) * 0.5f;
+                    float ty = std::max(a.y + 4.0f, b.y - ts.y - 2.0f);
+                    dl->AddText(ImVec2(tx, ty), IM_COL32(10, 15, 28, 255), txt);
+                }
+            };
+
             for (int pass = 0; pass < 2; ++pass) {
                 for (auto it = it_begin; it != notes.end(); ++it) {
-                    const MidiNote& nt = *it;
-                    if (nt.start > cur_t + lookahead + 0.1f) break;
-
-                    float t_start = nt.start - cur_t;
-                    float t_end   = (nt.start + nt.duration) - cur_t;
-                    if (t_end < -0.05f) continue;
-
-                    int p = nt.pitch + s.transpose;
-                    while (p < 24) p += 12;
-                    while (p > 107) p -= 12;
-                    if (practice_3oct_ && fold_to_3oct_) {
-                        while (p < min_midi) p += 12;
-                        while (p > max_midi) p -= 12;
-                    }
-                    if (p < min_midi || p > max_midi || !geom[p].valid) continue;
-
-                    const KeyGeom& kg = geom[p];
-                    if ((pass == 0 && kg.is_black) || (pass == 1 && !kg.is_black)) continue;
-
-                    bool is_hit = (t_start <= 0.04f && t_end >= -0.05f);
-                    if (is_hit) hitting_keys[p] = true;
-
-                    float y_bot = hit_y - t_start * px_per_sec;
-                    float y_top = hit_y - t_end * px_per_sec;
-                    if (y_bot - y_top < 14.0f) y_top = y_bot - 14.0f;
-
-                    float pad = kg.is_black ? 1.0f : 2.0f;
-                    ImVec2 a(kg.x0 + pad, y_top);
-                    ImVec2 b(kg.x1 - pad, y_bot);
-
-                    ImU32 fill_col = kg.is_black
-                        ? BLACK_BAR_COL
-                        : ROW_COLORS[practice_3oct_ ? kg.rel_oct : (kg.rel_oct % 3)];
-
-                    if (is_hit) {
-                        // Vong sang khi cham vach danh
-                        dl->AddRectFilled(ImVec2(a.x - 1.5f, a.y - 1.5f), ImVec2(b.x + 1.5f, b.y + 1.5f),
-                                          IM_COL32(255, 255, 255, 90), 5.0f);
-                    }
-                    dl->AddRectFilled(a, b, fill_col, 4.0f);
-                    dl->AddRect(a, b, is_hit ? IM_COL32(255, 255, 255, 240) : IM_COL32(15, 23, 42, 180), 4.0f);
-
-                    // In ten phim ngay trong than thanh not roi (khi che do 3 Quang)
-                    if (show_note_labels_on_bars_ && practice_3oct_ && (b.y - a.y) >= 16.0f && (b.x - a.x) >= 14.0f) {
-                        const char* txt = kg.is_black
-                            ? BLACK_NOTE_NAMES[kg.idx_in_oct]
-                            : ROW_KEY_LABELS[kg.rel_oct][kg.idx_in_oct];
-                        ImVec2 ts = ImGui::CalcTextSize(txt);
-                        float tx = (a.x + b.x - ts.x) * 0.5f;
-                        float ty = std::max(a.y + 1.0f, b.y - ts.y - 2.0f);
-                        dl->AddText(ImVec2(tx, ty), IM_COL32(10, 15, 28, 255), txt);
-                    }
+                    int idx = static_cast<int>(it - notes.begin());
+                    if (drag_kind_ != DragKind::None && idx == drag_idx_) continue;
+                    if (it->start > cur_t + lookahead + 0.1f) break;
+                    drawSingleNote(*it, idx, pass);
+                }
+                if (drag_kind_ != DragKind::None && drag_idx_ >= 0) {
+                    drawSingleNote(drag_preview_, drag_idx_, pass);
                 }
             }
-            dl->PopClipRect();
         } else {
-            const char* hint = "Chọn 1 bài MIDI ở cột trái — nốt nhạc sẽ rơi xuống thẳng từng phím bên dưới";
+            const char* hint = edit_mode_
+                ? "Click trái vào bất kỳ cột phím nào để thêm nốt mới • Lăn chuột để tua thời gian"
+                : "Chọn 1 bài MIDI ở cột trái hoặc bấm 'Sửa nốt' / '+ Bài mới' để tự soạn";
             ImVec2 ts = ImGui::CalcTextSize(hint);
             dl->AddText(ImVec2(p0.x + (canvas_w - ts.x) * 0.5f, p0.y + (roll_h - ts.y) * 0.5f),
-                        IM_COL32(148, 163, 184, 180), hint);
+                        IM_COL32(148, 163, 184, 185), hint);
         }
 
-        // Vach cham (Hit Line) sang o chan vung not roi
-        dl->AddLine(ImVec2(p0.x, hit_y - 1.0f), ImVec2(p0.x + canvas_w, hit_y - 1.0f),
-                    s.auto_play ? IM_COL32(56, 189, 248, 220) : IM_COL32(52, 211, 153, 230), 2.5f);
+        // Bong xem truoc (Ghost Note) khi re chuot len khoang trong o che do Sua not
+        if (edit_mode_ && roll_hovered && drag_kind_ == DragKind::None && hovered_note_idx < 0) {
+            int vis_p = pitchFromX(mp.x);
+            if (vis_p >= min_midi && vis_p <= max_midi && geom[vis_p].valid) {
+                float raw_t = cur_t + (hit_y - mp.y) / px_per_sec;
+                float snapped_t = ApplySnap(raw_t);
+                float y_bot = hit_y - (snapped_t - cur_t) * px_per_sec;
+                float y_top = hit_y - (snapped_t + default_note_dur_ - cur_t) * px_per_sec;
+                if (y_bot - y_top < 14.0f) y_top = y_bot - 14.0f;
 
-        // Kiem tra phim vat ly dang duoc nguoi choi an (chi doc trang thai, KHONG chan game)
+                const KeyGeom& kg = geom[vis_p];
+                float pad = kg.is_black ? 1.0f : 2.0f;
+                dl->AddRectFilled(ImVec2(kg.x0 + pad, y_top), ImVec2(kg.x1 - pad, y_bot),
+                                  IM_COL32(255, 255, 255, 55), 4.0f);
+                dl->AddRect(ImVec2(kg.x0 + pad, y_top), ImVec2(kg.x1 - pad, y_bot),
+                            IM_COL32(245, 158, 11, 220), 4.0f, 0, 1.5f);
+
+                char tip[48];
+                std::snprintf(tip, sizeof(tip), "+ %s @ %.2fs", MidiPitchName(vis_p).c_str(), snapped_t);
+                dl->AddText(ImVec2(mp.x + 12.0f, mp.y - 18.0f), IM_COL32(253, 224, 71, 240), tip);
+            }
+        }
+        // Hien thong so khi dang keo not
+        if (edit_mode_ && drag_kind_ != DragKind::None) {
+            int vis_p = mapVisualPitch(drag_preview_.pitch);
+            char tip[64];
+            std::snprintf(tip, sizeof(tip), "%s | %.2fs (dài %.2fs)",
+                          MidiPitchName(vis_p).c_str(), drag_preview_.start, drag_preview_.duration);
+            dl->AddText(ImVec2(mp.x + 12.0f, mp.y - 18.0f), IM_COL32(255, 255, 255, 245), tip);
+        }
+
+        dl->PopClipRect();
+
+        // Vach cham (Hit Line)
+        dl->AddLine(ImVec2(p0.x, hit_y - 1.0f), ImVec2(p0.x + canvas_w, hit_y - 1.0f),
+                    edit_mode_ ? IM_COL32(245, 158, 11, 235)
+                               : (s.auto_play ? IM_COL32(56, 189, 248, 220) : IM_COL32(52, 211, 153, 230)),
+                    2.5f);
+
+        // Doc phim vat ly dang bam (khong chan game)
         bool allow_key_read = !ImGui::GetIO().WantTextInput;
         std::array<bool, 128> user_pressed{};
         if (practice_3oct_ && allow_key_read) {
@@ -607,7 +890,7 @@ private:
             }
         }
 
-        // === PHAN 3: BAN PHIM O CHAN CAC COT NOT NHAC (HIEN PHIM BAM & TEN NOT) ===
+        // === PHAN 3: BAN PHIM O CHAN CAC COT NOT NHAC ===
         for (int ro = 0; ro < num_octaves; ++ro) {
             int base_m = min_midi + ro * 12;
             for (int w = 0; w < 7; ++w) {
@@ -621,7 +904,7 @@ private:
 
                 ImU32 bg = IM_COL32(236, 242, 250, 255);
                 if (self_lit) {
-                    bg = IM_COL32(134, 239, 172, 255); // Nguoi choi dang bam: Xanh la sang
+                    bg = IM_COL32(134, 239, 172, 255);
                 } else if (target_lit) {
                     bg = ROW_COLORS[practice_3oct_ ? ro : (ro % 3)];
                 }
@@ -630,13 +913,9 @@ private:
                 dl->AddRect(a, b, self_lit ? IM_COL32(22, 163, 74, 255) : IM_COL32(30, 41, 59, 255),
                             4.0f, ImDrawFlags_RoundCornersBottom);
 
-                // Vien mau phan biet 3 hang o mep tren phim
                 if (practice_3oct_) {
                     dl->AddRectFilled(ImVec2(a.x + 1.0f, a.y), ImVec2(b.x - 1.0f, a.y + 4.0f), ROW_COLORS[ro]);
-                }
 
-                if (practice_3oct_) {
-                    // O phim may tinh (Z..M / A..J / Q..U) noi bat o chan phim
                     const char* klbl = ROW_KEY_LABELS[ro][w];
                     float cap_h = 22.0f;
                     float cap_w = std::min(ww - 6.0f, 26.0f);
@@ -652,7 +931,6 @@ private:
                     dl->AddText(ImVec2(cx - ks.x * 0.5f, ca.y + (cap_h - ks.y) * 0.5f),
                                 (target_lit || self_lit) ? IM_COL32(255, 255, 255, 255) : ROW_COLORS[ro], klbl);
 
-                    // Ten not nho (C3, D3...) phia tren o phim
                     char nlbl[8];
                     std::snprintf(nlbl, sizeof(nlbl), "%s%d", WHITE_NOTE_NAMES[w], start_oct + ro);
                     ImVec2 ns = ImGui::CalcTextSize(nlbl);
@@ -670,7 +948,6 @@ private:
             }
         }
 
-        // Ve phim den de len tren + nhan thang (#) o chan phim den
         for (int ro = 0; ro < num_octaves; ++ro) {
             int base_m = min_midi + ro * 12;
             for (int b = 0; b < 5; ++b) {
@@ -707,6 +984,41 @@ private:
             ImGui::Spacing();
             if (ImGui::Button("Tạo", ImVec2(90, 0))) {
                 if (new_pl_buf_[0] != '\0') ctrl.CreatePlaylist(new_pl_buf_);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Hủy", ImVec2(90, 0))) {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+    }
+
+    void RenderExportMidiModal(PianoController& ctrl, const PianoSnapshot& s) {
+        if (open_export_popup_) {
+            ImGui::OpenPopup("Xuất file MIDI tùy chỉnh");
+            open_export_popup_ = false;
+        }
+        if (ImGui::BeginPopupModal("Xuất file MIDI tùy chỉnh", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Tên file lưu trong thư mục songs/ (.mid):");
+            ImGui::SetNextItemWidth(320.0f);
+            ImGui::InputTextWithHint("##exp_name", "ten_bai_nhac", export_name_buf_, sizeof(export_name_buf_));
+
+            ImGui::Spacing();
+            char lbl_sp[64], lbl_tp[64], lbl_oct[64];
+            std::snprintf(lbl_sp, sizeof(lbl_sp), "Lưu cứng tốc độ hiện tại (%.2fx)", s.speed);
+            std::snprintf(lbl_tp, sizeof(lbl_tp), "Lưu cứng dịch tông hiện tại (%+d)", s.transpose);
+            std::snprintf(lbl_oct, sizeof(lbl_oct), "Gấp toàn bộ nốt vào 3 quãng (C%d–B%d)",
+                          s.game_vocal_range, s.game_vocal_range + 2);
+
+            ImGui::Checkbox(lbl_sp, &exp_bake_speed_);
+            ImGui::Checkbox(lbl_tp, &exp_bake_tp_);
+            ImGui::Checkbox(lbl_oct, &exp_fold_3oct_);
+
+            ImGui::Spacing();
+            if (ImGui::Button("Lưu .mid", ImVec2(120, 0))) {
+                ctrl.ExportCurrentSongToMidi(export_name_buf_, exp_bake_speed_, exp_bake_tp_,
+                                             exp_fold_3oct_, s.game_vocal_range);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();

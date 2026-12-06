@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <cmath>
 
 struct MidiNote {
     float start = 0.0f;
@@ -216,4 +217,130 @@ inline bool ParseMidiFile(const std::filesystem::path& file_path, MidiSong& out,
     });
     out.duration = static_cast<float>(max_sec + 0.5);
     return !out.notes.empty();
+}
+namespace midi_detail {
+
+inline void WriteBE16(std::vector<uint8_t>& out, uint16_t v) {
+    out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+    out.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+inline void WriteBE32(std::vector<uint8_t>& out, uint32_t v) {
+    out.push_back(static_cast<uint8_t>((v >> 24) & 0xFFu));
+    out.push_back(static_cast<uint8_t>((v >> 16) & 0xFFu));
+    out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+    out.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+inline void WriteVLQ(std::vector<uint8_t>& out, uint32_t value) {
+    uint8_t buf[5];
+    int count = 0;
+    buf[count++] = static_cast<uint8_t>(value & 0x7Fu);
+    while ((value >>= 7) > 0) {
+        buf[count++] = static_cast<uint8_t>((value & 0x7Fu) | 0x80u);
+    }
+    for (int i = count - 1; i >= 0; --i) {
+        out.push_back(buf[i]);
+    }
+}
+
+struct OutMidiEvt {
+    uint64_t tick = 0;
+    int type = 0; // 0 = Note Off, 1 = Note On
+    uint8_t pitch = 60;
+};
+
+} // namespace midi_detail
+
+inline bool WriteMidiFile(const std::filesystem::path& file_path,
+                          const std::vector<MidiNote>& notes,
+                          std::string& err) {
+    if (notes.empty()) {
+        err = "Khong co not nhac nao de luu";
+        return false;
+    }
+
+    // 480 TPB @ 120 BPM (500,000 us/beat) => 960 ticks/giay
+    constexpr uint16_t kTpb = 480;
+    constexpr double kTicksPerSec = 960.0;
+
+    std::vector<midi_detail::OutMidiEvt> evts;
+    evts.reserve(notes.size() * 2);
+
+    for (const auto& nt : notes) {
+        int p = std::max(0, std::min(127, nt.pitch));
+        double t0 = std::max(0.0, static_cast<double>(nt.start));
+        double dur = std::max(0.05, static_cast<double>(nt.duration));
+
+        uint64_t tick_on = static_cast<uint64_t>(std::llround(t0 * kTicksPerSec));
+        uint64_t tick_off = static_cast<uint64_t>(std::llround((t0 + dur) * kTicksPerSec));
+        if (tick_off <= tick_on) tick_off = tick_on + 48;
+
+        evts.push_back({ tick_on, 1, static_cast<uint8_t>(p) });
+        evts.push_back({ tick_off, 0, static_cast<uint8_t>(p) });
+    }
+
+    std::sort(evts.begin(), evts.end(), [](const midi_detail::OutMidiEvt& a, const midi_detail::OutMidiEvt& b) {
+        if (a.tick != b.tick) return a.tick < b.tick;
+        if (a.type != b.type) return a.type < b.type; // Note Off truoc Note On o cung 1 tick
+        return a.pitch < b.pitch;
+    });
+
+    std::vector<uint8_t> trk;
+    trk.reserve(evts.size() * 6 + 32);
+
+    // Meta Tempo: 500000 us/quarter (0x07A120 = 120 BPM)
+    midi_detail::WriteVLQ(trk, 0);
+    trk.insert(trk.end(), { 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20 });
+
+    // Program Change kenh 0 -> Acoustic Grand Piano (0)
+    midi_detail::WriteVLQ(trk, 0);
+    trk.insert(trk.end(), { 0xC0, 0x00 });
+
+    uint64_t prev_tick = 0;
+    for (const auto& ev : evts) {
+        uint32_t delta = static_cast<uint32_t>(ev.tick - prev_tick);
+        prev_tick = ev.tick;
+        midi_detail::WriteVLQ(trk, delta);
+        if (ev.type == 1) {
+            trk.push_back(0x90);
+            trk.push_back(ev.pitch);
+            trk.push_back(96); // Velocity mac dinh
+        } else {
+            trk.push_back(0x80);
+            trk.push_back(ev.pitch);
+            trk.push_back(0);
+        }
+    }
+
+    // End of Track
+    midi_detail::WriteVLQ(trk, 0);
+    trk.insert(trk.end(), { 0xFF, 0x2F, 0x00 });
+
+    std::vector<uint8_t> file_bytes;
+    file_bytes.reserve(22 + trk.size());
+
+    // Header MThd (Format 0, 1 Track, 480 TPB)
+    file_bytes.insert(file_bytes.end(), { 'M', 'T', 'h', 'd' });
+    midi_detail::WriteBE32(file_bytes, 6);
+    midi_detail::WriteBE16(file_bytes, 0);
+    midi_detail::WriteBE16(file_bytes, 1);
+    midi_detail::WriteBE16(file_bytes, kTpb);
+
+    // Track MTrk
+    file_bytes.insert(file_bytes.end(), { 'M', 'T', 'r', 'k' });
+    midi_detail::WriteBE32(file_bytes, static_cast<uint32_t>(trk.size()));
+    file_bytes.insert(file_bytes.end(), trk.begin(), trk.end());
+
+    std::ofstream ofs(file_path, std::ios::binary | std::ios::trunc);
+    if (!ofs) {
+        err = "Khong tao duoc file .mid dau ra";
+        return false;
+    }
+    ofs.write(reinterpret_cast<const char*>(file_bytes.data()), static_cast<std::streamsize>(file_bytes.size()));
+    if (!ofs.good()) {
+        err = "Loi ghi du lieu ra dia";
+        return false;
+    }
+    return true;
 }

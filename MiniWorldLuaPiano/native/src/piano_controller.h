@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -41,7 +42,7 @@ struct PianoSnapshot {
     bool piano_ui_open = false;
     bool hide_native = true;
     bool auto_replace = true;
-    bool auto_play = true;       // true = Tu dan | false = Chi not roi (Tap dan)
+    bool auto_play = true;
     bool loading_song = false;
 
     std::string play_state = "IDLE";
@@ -53,7 +54,7 @@ struct PianoSnapshot {
     float speed = 1.0f;
     int transpose = 0;
     float gap_sec = 2.0f;
-    int game_vocal_range = 3;    // Quang goc hien tai trong game (1..5)
+    int game_vocal_range = 3;
     PlayMode play_mode = PlayMode::Seq;
 
     std::string current_title;
@@ -204,6 +205,12 @@ public:
                 return;
             }
 
+            if (notes_edited_.load()) {
+                auto sr = LuaCore::Instance().ExecLua("return _G.__MW_PIANO.start(0)");
+                was_playing_ = sr.ok;
+                return;
+            }
+
             if (!play_queue_.empty() && queue_idx_ >= 0 && queue_idx_ < static_cast<int>(play_queue_.size())) {
                 StartTrackAt(queue_idx_);
             } else {
@@ -218,6 +225,20 @@ public:
                     queue_idx_ = 0;
                     StartTrackAt(0);
                 }
+            }
+        });
+    }
+
+    void PauseIfPlaying() {
+        Enqueue([this]() {
+            if (!agent_loaded_) return;
+            std::string st;
+            {
+                std::lock_guard<std::mutex> lk(state_mtx_);
+                st = snap_.play_state;
+            }
+            if (st == "PLAYING") {
+                LuaCore::Instance().ExecLua("return _G.__MW_PIANO.pause(true)");
             }
         });
     }
@@ -267,10 +288,23 @@ public:
     }
 
     void Seek(float val, bool relative) {
-        Enqueue([this, val, relative]() {
+        float target = val;
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            float base = snap_.cur_time;
+            if (snap_.play_state == "PLAYING") {
+                float dt = std::chrono::duration<float>(std::chrono::steady_clock::now() - snap_.sync_time).count();
+                base += std::max(0.0f, std::min(dt, 0.30f)) * snap_.speed;
+            }
+            target = relative ? (base + val) : val;
+            target = std::max(0.0f, std::min(std::max(1.0f, snap_.total_time), target));
+            snap_.cur_time = target;
+            snap_.sync_time = std::chrono::steady_clock::now();
+        }
+        Enqueue([this, target]() {
             if (!agent_loaded_) return;
             char cmd[96];
-            std::snprintf(cmd, sizeof(cmd), "return _G.__MW_PIANO.seek(%.3f, %s)", val, relative ? "true" : "false");
+            std::snprintf(cmd, sizeof(cmd), "return _G.__MW_PIANO.seek(%.3f, false)", target);
             LuaCore::Instance().ExecLua(cmd);
         });
     }
@@ -384,6 +418,140 @@ public:
         });
     }
 
+    // --- Chinh sua truc tiep tren Piano Roll ---
+    void CreateBlankSong() {
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            working_notes_.clear();
+            snap_.current_title = "bai_nhac_moi";
+            snap_.current_path.clear();
+            snap_.source_badge = "SOẠN NHẠC MỚI";
+            snap_.cur_time = 0.0f;
+            snap_.sync_time = std::chrono::steady_clock::now();
+            snap_.total_time = 60.0f;
+            snap_.total_notes = 0;
+            snap_.play_state = "PAUSED";
+            snap_.song_notes = std::make_shared<std::vector<MidiNote>>();
+            snap_.status_msg = "Đã tạo bài trắng (60s) — Click trái lên khung nốt rơi để thêm nốt";
+        }
+        notes_edited_.store(true);
+        RequestLuaNotesSync();
+    }
+
+    void AddNote(const MidiNote& nt) {
+        MidiNote clean = nt;
+        clean.start = std::max(0.0f, clean.start);
+        clean.duration = std::max(0.06f, std::min(6.0f, clean.duration));
+        clean.pitch = std::max(24, std::min(107, clean.pitch));
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            if (snap_.current_title.empty()) {
+                snap_.current_title = "bai_nhac_moi";
+                snap_.source_badge = "SOẠN NHẠC MỚI";
+                snap_.total_time = std::max(snap_.total_time, 60.0f);
+            }
+            working_notes_.push_back(clean);
+            CommitNotesLocked();
+            snap_.status_msg = "Đã thêm nốt (" + std::to_string(working_notes_.size()) + " nốt)";
+        }
+        notes_edited_.store(true);
+        RequestLuaNotesSync();
+    }
+
+    void UpdateNote(size_t index, const MidiNote& nt) {
+        MidiNote clean = nt;
+        clean.start = std::max(0.0f, clean.start);
+        clean.duration = std::max(0.06f, std::min(6.0f, clean.duration));
+        clean.pitch = std::max(24, std::min(107, clean.pitch));
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            if (index >= working_notes_.size()) return;
+            working_notes_[index] = clean;
+            CommitNotesLocked();
+            snap_.status_msg = "Đã cập nhật nốt (" + std::to_string(working_notes_.size()) + " nốt)";
+        }
+        notes_edited_.store(true);
+        RequestLuaNotesSync();
+    }
+
+    void DeleteNote(size_t index) {
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            if (index >= working_notes_.size()) return;
+            working_notes_.erase(working_notes_.begin() + static_cast<ptrdiff_t>(index));
+            CommitNotesLocked();
+            snap_.status_msg = "Đã xóa nốt (còn " + std::to_string(working_notes_.size()) + " nốt)";
+        }
+        notes_edited_.store(true);
+        RequestLuaNotesSync();
+    }
+
+    void ExportCurrentSongToMidi(const std::string& raw_name,
+                                 bool bake_speed,
+                                 bool bake_transpose,
+                                 bool bake_fold_3oct,
+                                 int start_oct) {
+        Enqueue([this, raw_name, bake_speed, bake_transpose, bake_fold_3oct, start_oct]() {
+            std::shared_ptr<const std::vector<MidiNote>> src;
+            float sp = 1.0f;
+            int tp = 0;
+            std::string cur_title;
+            {
+                std::lock_guard<std::mutex> lk(state_mtx_);
+                src = snap_.song_notes;
+                sp = snap_.speed;
+                tp = snap_.transpose;
+                cur_title = snap_.current_title;
+            }
+            if (!src || src->empty()) {
+                SetStatusMsg("Chưa có nốt nhạc nào để xuất MIDI!");
+                return;
+            }
+
+            std::string clean_name = raw_name.empty() ? (cur_title + "_custom") : raw_name;
+            for (char& c : clean_name) {
+                if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' ||
+                    c == '"' || c == '<' || c == '>' || c == '|') {
+                    c = '_';
+                }
+            }
+            if (clean_name.size() < 4 ||
+                str_util::ToLowerAscii(clean_name.substr(clean_name.size() - 4)) != ".mid") {
+                clean_name += ".mid";
+            }
+
+            const int min_m = (std::max(1, std::min(5, start_oct)) + 1) * 12;
+            const int max_m = min_m + 35;
+            const float eff_sp = (bake_speed && sp > 0.05f) ? sp : 1.0f;
+
+            std::vector<MidiNote> out_notes;
+            out_notes.reserve(src->size());
+            for (const auto& nt : *src) {
+                int p = nt.pitch + (bake_transpose ? tp : 0);
+                while (p < 24) p += 12;
+                while (p > 107) p -= 12;
+                if (bake_fold_3oct) {
+                    while (p < min_m) p += 12;
+                    while (p > max_m) p -= 12;
+                }
+                out_notes.push_back(MidiNote{
+                    nt.start / eff_sp,
+                    std::max(0.05f, nt.duration / eff_sp),
+                    p
+                });
+            }
+
+            std::filesystem::path out_path = songs_dir_ / str_util::Utf8ToWide(clean_name);
+            std::string err;
+            if (WriteMidiFile(out_path, out_notes, err)) {
+                ScanSongsInternal();
+                SetStatusMsg("Đã lưu MIDI: songs/" + clean_name);
+            } else {
+                SetStatusMsg("Lỗi xuất MIDI: " + err);
+            }
+        });
+    }
+
     // --- Quan ly Danh sach phat ---
     void SelectPlaylist(int idx) {
         std::lock_guard<std::mutex> lk(state_mtx_);
@@ -455,6 +623,8 @@ private:
 
     bool agent_loaded_ = false;
     bool was_playing_ = false;
+    std::atomic<bool> notes_edited_{ false };
+    std::atomic<bool> lua_sync_queued_{ false };
 
     bool queue_is_playlist_ = false;
     std::string queue_pl_name_;
@@ -470,6 +640,7 @@ private:
     std::thread worker_;
 
     mutable std::mutex state_mtx_;
+    std::vector<MidiNote> working_notes_;
     PianoSnapshot snap_;
 
     std::mutex cmd_mtx_;
@@ -483,6 +654,81 @@ private:
     void SetStatusMsg(const std::string& msg) {
         std::lock_guard<std::mutex> lk(state_mtx_);
         snap_.status_msg = msg;
+    }
+
+    void CommitNotesLocked() {
+        std::sort(working_notes_.begin(), working_notes_.end(), [](const MidiNote& a, const MidiNote& b) {
+            if (a.start != b.start) return a.start < b.start;
+            return a.pitch < b.pitch;
+        });
+        float max_end = 10.0f;
+        for (const auto& nt : working_notes_) {
+            max_end = std::max(max_end, nt.start + nt.duration + 1.0f);
+        }
+        snap_.total_time = std::max(snap_.total_time, max_end);
+        snap_.total_notes = static_cast<int>(working_notes_.size());
+        snap_.song_notes = std::make_shared<std::vector<MidiNote>>(working_notes_);
+    }
+
+    void RequestLuaNotesSync() {
+        if (!lua_sync_queued_.exchange(true)) {
+            Enqueue([this]() { SyncWorkingNotesToLua(); });
+        }
+    }
+
+    void SyncWorkingNotesToLua() {
+        lua_sync_queued_.store(false);
+        if (!EnsureAgentLoaded()) return;
+
+        std::vector<MidiNote> notes_copy;
+        float sp = 1.0f;
+        int tp = 0;
+        float tot_t = 10.0f;
+        float cur_t = 0.0f;
+        bool was_running = false;
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            notes_copy = working_notes_;
+            sp = snap_.speed;
+            tp = snap_.transpose;
+            tot_t = std::max(1.0f, snap_.total_time);
+            cur_t = snap_.cur_time;
+            was_running = (snap_.play_state == "PLAYING");
+        }
+
+        char reset_cmd[128];
+        std::snprintf(reset_cmd, sizeof(reset_cmd),
+                      "return _G.__MW_PIANO.reset(%.4f, %d, %.4f)", sp, tp, tot_t);
+        auto r = LuaCore::Instance().ExecLua(reset_cmd);
+        if (!r.ok) return;
+
+        constexpr size_t CHUNK = 450;
+        for (size_t i = 0; i < notes_copy.size(); i += CHUNK) {
+            std::string lua;
+            lua.reserve(CHUNK * 16 + 48);
+            lua += "return _G.__MW_PIANO.push({";
+            size_t end = std::min(notes_copy.size(), i + CHUNK);
+            char item[32];
+            for (size_t k = i; k < end; ++k) {
+                if (k > i) lua += ',';
+                std::snprintf(item, sizeof(item), "{%.4f,%d}", notes_copy[k].start, notes_copy[k].pitch);
+                lua += item;
+            }
+            lua += "})";
+            if (!LuaCore::Instance().ExecLua(lua).ok) return;
+        }
+
+        char restore_cmd[128];
+        if (was_running) {
+            std::snprintf(restore_cmd, sizeof(restore_cmd), "return _G.__MW_PIANO.start(%.4f)", cur_t);
+            LuaCore::Instance().ExecLua(restore_cmd);
+            was_playing_ = true;
+        } else {
+            std::snprintf(restore_cmd, sizeof(restore_cmd),
+                          "_G.__MW_PIANO.start(%.4f); return _G.__MW_PIANO.pause(true)", cur_t);
+            LuaCore::Instance().ExecLua(restore_cmd);
+            was_playing_ = false;
+        }
     }
 
     int RandomIndex(int count, int exclude) {
@@ -597,6 +843,7 @@ private:
         if (idx < 0 || idx >= static_cast<int>(play_queue_.size())) return;
 
         has_pending_next_ = false;
+        notes_edited_.store(false);
         queue_idx_ = idx;
         const std::string& path_u8 = play_queue_[idx];
         std::string title = str_util::StemUtf8(path_u8);
@@ -675,6 +922,7 @@ private:
         {
             std::lock_guard<std::mutex> lk(state_mtx_);
             snap_.loading_song = false;
+            working_notes_ = song.notes;
             snap_.song_notes = shared_notes;
             snap_.cur_time = 0.0f;
             snap_.sync_time = std::chrono::steady_clock::now();
@@ -719,7 +967,8 @@ private:
             snap_.play_state = parts[0];
             snap_.cur_time = std::strtof(parts[1].c_str(), nullptr);
             snap_.sync_time = std::chrono::steady_clock::now();
-            snap_.total_time = std::strtof(parts[2].c_str(), nullptr);
+            float lua_tot = std::strtof(parts[2].c_str(), nullptr);
+            if (lua_tot > 0.1f) snap_.total_time = lua_tot;
             snap_.note_idx = std::atoi(parts[3].c_str());
             snap_.total_notes = std::atoi(parts[4].c_str());
             snap_.piano_ui_open = (parts[7] == "1");
@@ -734,7 +983,8 @@ private:
             gap = snap_.gap_sec;
 
             if (snap_.play_state == "IDLE" && was_playing_ &&
-                snap_.total_notes > 0 && snap_.note_idx >= snap_.total_notes) {
+                snap_.total_notes > 0 && snap_.note_idx >= snap_.total_notes &&
+                !notes_edited_.load()) {
                 finished_song = true;
             }
         }
